@@ -103,6 +103,21 @@
         user-select: none;
     }
 
+    .patchnum_cell {
+        width: 0;
+        border-right-style: dotted;
+        border-right-width: 0.1em;
+        border-color: var(--bg-pad);
+        background-color: #f0f0e8;
+        color: #b0a080;
+        text-align: right;
+        padding-left: 0.2em;
+        padding-right: 0.2em;
+        font-size: 0.85em;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
     .linenum_text {
         white-space: nowrap;
         word-break: normal;
@@ -307,6 +322,18 @@
             return td;
         }
 
+        // create a patch line number table cell
+        function newPatchNumCell(count) {
+            let td = document.createElement("td");
+            let pre = document.createElement("pre");
+
+            td.setAttribute("class", "patchnum_cell");
+            pre.setAttribute("class", "linenum_text");
+            pre.appendChild(document.createTextNode(count));
+            td.appendChild(pre);
+            return td;
+        }
+
         // create a table cell for code
         function newCodeCell(isSideB, text, type) {
             let td = document.createElement("td");
@@ -319,12 +346,12 @@
 
             case LineState.SPLIT:
                 td.setAttribute("class", "diff_basic diff_info diff_split");
-                td.setAttribute("colspan", "2");
+                td.setAttribute("colspan", "3");
                 break;
 
             case LineState.SEC_TITLE:
                 td.setAttribute("class", "diff_basic diff_info diff_sec_title");
-                td.setAttribute("colspan", "4");
+                td.setAttribute("colspan", "6");
                 text = "Section: " + text;
                 break;
 
@@ -333,14 +360,14 @@
                     td.setAttribute("class", "diff_basic diff_add");
                 } else {
                     td.setAttribute("class", "diff_basic diff_pad");
-                    td.setAttribute("colspan", "2");
+                    td.setAttribute("colspan", "3");
                 }
                 break;
 
             case LineState.DEL:
                 if (isSideB) {
                     td.setAttribute("class", "diff_basic diff_pad");
-                    td.setAttribute("colspan", "2");
+                    td.setAttribute("colspan", "3");
                 } else {
                     td.setAttribute("class", "diff_basic diff_del");
                 }
@@ -349,7 +376,7 @@
             case LineState.MOD:
                 if (text == null) {
                     td.setAttribute("class", "diff_basic diff_pad");
-                    td.setAttribute("colspan", "2");
+                    td.setAttribute("colspan", "3");
                 } else {
                     td.setAttribute("class", "diff_basic diff_mod");
                 }
@@ -371,8 +398,8 @@
         let sideA = [], sideB = [];
 
         // Push a line to file buffer
-        function pushLineTo(side, lineText, lineState) {
-            side.push({text: lineText, state: lineState});
+        function pushLineTo(side, lineText, lineState, patchLine) {
+            side.push({text: lineText, state: lineState, patchLine: patchLine});
         }
 
         // Check if file buffer is empty
@@ -390,7 +417,7 @@
             let rngA = LineRange(1, 0), rngB = LineRange(1, 0);
 
             // render a row
-            function insertRow(tb, codeA, codeB, type) {
+            function insertRow(tb, codeA, codeB, type, patchLineA, patchLineB) {
                 // skip the dummy end mark
                 if ((type === LineState.SPLIT) && (codeA == null) && (codeB == null)) {
                     return;
@@ -399,21 +426,22 @@
                 let tr = document.createElement("tr");
                 tr.setAttribute("class", "code_row");
 
-                function appendLine(isSideB, rng, text) {
+                function appendLine(isSideB, rng, text, patchLine) {
                     if ((type !== LineState.SPLIT) && (type !== LineState.SEC_TITLE) && (text != null)) {
                         // diff content, print with line number
                         if (rng.count <= 0) {
                             return;
                         }
+                        tr.appendChild(newPatchNumCell(patchLine || ""));
                         tr.appendChild(newLineNumCell(rng.no));
                         rng.next();
                     }
                     tr.appendChild(newCodeCell(isSideB, text, type));
                 }
 
-                appendLine(false, rngA, codeA);
+                appendLine(false, rngA, codeA, patchLineA);
                 if (type !== LineState.SEC_TITLE) {
-                    appendLine(true, rngB, codeB);
+                    appendLine(true, rngB, codeB, patchLineB);
                 }
                 tb.appendChild(tr);
             }   // insertRow()
@@ -475,14 +503,14 @@
                 case LineState.CONTEXT:
                     if (lineB.state !== LineState.CONTEXT) {
                         // only left side has the context (del only)
-                        insertRow(tb, lineA.text, lineA.text, parseState);
+                        insertRow(tb, lineA.text, lineA.text, parseState, lineA.patchLine, lineA.patchLine);
                         sideA.shift();
                         break;
                     }
 
                     if (lineA.state !== LineState.CONTEXT) {
                         // only right side has the context (add only)
-                        insertRow(tb, lineB.text, lineB.text, parseState);
+                        insertRow(tb, lineB.text, lineB.text, parseState, lineB.patchLine, lineB.patchLine);
                         sideB.shift();
                         break;
                     }
@@ -491,13 +519,13 @@
                     // in normal the context should be the same, but we'd better
                     // to check that
                     if (lineA.text === lineB.text) {
-                        insertRow(tb, lineA.text, lineB.text, parseState);
+                        insertRow(tb, lineA.text, lineB.text, parseState, lineA.patchLine, lineB.patchLine);
                         sideA.shift();
                         sideB.shift();
                     } else {
                         // not quite sure what happened, but just display context
                         // from left first
-                        insertRow(tb, lineA.text, lineA.text, parseState);
+                        insertRow(tb, lineA.text, lineA.text, parseState, lineA.patchLine, lineA.patchLine);
                         sideA.shift();
                     }
 
@@ -505,31 +533,34 @@
 
                 // we are in the add section of diff, it can only on the right side
                 case LineState.ADD:
-                    insertRow(tb, null, lineB.text, parseState);
+                    insertRow(tb, null, lineB.text, parseState, null, lineB.patchLine);
                     sideB.shift();
                     break;
 
                 // we are in the del section of diff, it can only on the left side
                 case LineState.DEL:
-                    insertRow(tb, lineA.text, null, parseState);
+                    insertRow(tb, lineA.text, null, parseState, lineA.patchLine, null);
                     sideA.shift();
                     break;
 
                 // we are in the modified section of diff
                 case LineState.MOD:
                     let modA = null, modB = null;
+                    let modPatchA = null, modPatchB = null;
 
                     if (lineA.state === LineState.MOD) {
                         modA = lineA.text;
+                        modPatchA = lineA.patchLine;
                         sideA.shift();
                     }
 
                     if (lineB.state === LineState.MOD) {
                         modB = lineB.text;
+                        modPatchB = lineB.patchLine;
                         sideB.shift();
                     }
 
-                    insertRow(tb, modA, modB, parseState);
+                    insertRow(tb, modA, modB, parseState, modPatchA, modPatchB);
                     break;
 
                 default:
@@ -604,18 +635,18 @@
             let state = State.META;
 
             // push line to the correct side by current parser FSM state
-            function pushLine(lineText, lineState) {
+            function pushLine(lineText, lineState, patchLine) {
                 if (lineState === LineState.SEC_TITLE) {
-                    pushLineTo(sideA, lineText, lineState);
+                    pushLineTo(sideA, lineText, lineState, patchLine);
                     return;
                 }
 
                 switch (state) {
                 case State.ORG:
-                    pushLineTo(sideA, lineText, lineState);
+                    pushLineTo(sideA, lineText, lineState, patchLine);
                     break;
                 case State.NEW:
-                    pushLineTo(sideB, lineText, lineState);
+                    pushLineTo(sideB, lineText, lineState, patchLine);
                     break;
                 default:
                     break;
@@ -633,35 +664,35 @@
                 // - xxxxx (removed lines)
                 if (((result = /^- ([^\n]*)/.exec(line)) != null)
                     || ((result = /^-($)/.exec(line)) != null)) {
-                    pushLine(result[1], LineState.DEL);
+                    pushLine(result[1], LineState.DEL, i + 1);
                     continue;
                 }
 
                 // + xxxxx (added lines)
                 if (((result = /^\+ ([^\n]*)/.exec(line)) != null)
                     || ((result = /^\+($)/.exec(line)) != null)) {
-                    pushLine(result[1], LineState.ADD);
+                    pushLine(result[1], LineState.ADD, i + 1);
                     continue;
                 }
 
                 // ! xxxxx (modified lines)
                 if (((result = /^! ([^\n]*)/.exec(line)) != null)
                     || ((result = /^!($)/.exec(line)) != null)) {
-                    pushLine(result[1], LineState.MOD);
+                    pushLine(result[1], LineState.MOD, i + 1);
                     continue;
                 }
 
                 // *** 5,20 **** (sideA line number,count)
                 if ((result = /^\*{3} ([0-9]+[0-9,]*) \*{3}/.exec(line)) != null) {
                     state = State.ORG;
-                    pushLine(result[1], LineState.SPLIT);
+                    pushLine(result[1], LineState.SPLIT, i + 1);
                     continue;
                 }
 
                 // --- 11,20 ---- (sideB line number,count)
                 if ((result = /^-{3} ([0-9]+[0-9,]*) -{3}/.exec(line)) != null) {
                     state = State.NEW;
-                    pushLine(result[1], LineState.SPLIT);
+                    pushLine(result[1], LineState.SPLIT, i + 1);
                     continue;
                 }
 
@@ -699,13 +730,13 @@
                 // context lines
                 if (((result = /^ {2}([^\n]*)/.exec(line)) != null)
                     || ((result = /^ ($)/.exec(line)) != null)) {
-                    pushLine(result[1], LineState.CONTEXT);
+                    pushLine(result[1], LineState.CONTEXT, i + 1);
                     continue;
                 }
 
                 // *************** (optional section title)
                 if ((result = /^\*{15} ([^\n]*)/.exec(line)) != null) {
-                    pushLine(result[1], LineState.SEC_TITLE);
+                    pushLine(result[1], LineState.SEC_TITLE, i + 1);
                     continue;
                 }
 
@@ -744,7 +775,7 @@
 
                 for (let i = lastDel; i < endDel; i++) {
                     if (lines[i].charAt(0) === "-") {
-                        pushLineTo(sideA, lines[i].substring(1), (isModify ? LineState.MOD : LineState.DEL));
+                        pushLineTo(sideA, lines[i].substring(1), (isModify ? LineState.MOD : LineState.DEL), i + 1);
                     }
                 }
                 lastDel = -1;
@@ -832,7 +863,7 @@
                                     || (subState === DiffState.MOD));
 
                     setSubState((isModify ? DiffState.MOD : DiffState.ADD), i);
-                    pushLineTo(sideB, result[1], (isModify ? LineState.MOD : LineState.ADD));
+                    pushLineTo(sideB, result[1], (isModify ? LineState.MOD : LineState.ADD), i + 1);
                     continue;
                 }
 
@@ -849,12 +880,12 @@
 
                     // parse section title
                     if (result.groups.sect !== "") {
-                        pushLineTo(sideA, result.groups.sect, LineState.SEC_TITLE);
+                        pushLineTo(sideA, result.groups.sect, LineState.SEC_TITLE, i + 1);
                     }
 
                     // parse line number,count
-                    pushLineTo(sideA, result.groups.lnA, LineState.SPLIT);
-                    pushLineTo(sideB, result.groups.lnB, LineState.SPLIT);
+                    pushLineTo(sideA, result.groups.lnA, LineState.SPLIT, i + 1);
+                    pushLineTo(sideB, result.groups.lnB, LineState.SPLIT, i + 1);
                     continue;
                 }
 
@@ -862,8 +893,8 @@
                 if (((result = /^ ([^\n]*)/.exec(line)) != null)
                     && (state === State.DIFF)) {
                     setSubState(DiffState.CTX, i);
-                    pushLineTo(sideA, result[1], LineState.CONTEXT);
-                    pushLineTo(sideB, result[1], LineState.CONTEXT);
+                    pushLineTo(sideA, result[1], LineState.CONTEXT, i + 1);
+                    pushLineTo(sideB, result[1], LineState.CONTEXT, i + 1);
                     continue;
                 }
 
